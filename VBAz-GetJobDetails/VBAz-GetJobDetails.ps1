@@ -1,19 +1,22 @@
 <#
 .SYNOPSIS
     Reads backup policy (job) configuration from a Veeam Backup for Microsoft Azure appliance
-    via REST API: retention, workload regions and target repositories.
+    via the REST API: retention, workload regions and target repositories.
 
 .DESCRIPTION
     - Authenticates against https://<appliance>/api/oauth2/token (password grant)
     - Auto-detects the newest working API version (v8 .. v4) unless -ApiVersion is given
-    - Enumerates policies of all supported workload types (VM, SQL, File Shares, Cosmos DB, ...)
+    - Enumerates policies of all supported workload types (VM, SQL, file shares, Cosmos DB, ...)
     - Resolves target repository IDs to repository names
-    - Retention values are collected generically (any property containing "retention",
-      "ToKeep" or "Count" inside a *Schedule object), so the script survives small schema
-      differences between VBAz versions. Raw JSON is always saved for verification.
+    - Retention values are collected generically (any property inside a *Schedule object
+      whose name contains "retention", "ToKeep" or "Duration", or ends with "Count" or "Type"),
+      so the script survives small schema differences between VBAz versions.
+      Raw JSON is always saved for verification.
 
 .EXAMPLE
     ./VBAz-GetJobDetails.ps1 -Server vbaz.contoso.com
+
+.EXAMPLE
     ./VBAz-GetJobDetails.ps1 -Server 10.0.0.4 -Credential (Get-Credential) -ApiVersion v8 -OutDir ./out
 #>
 [CmdletBinding()]
@@ -88,14 +91,14 @@ function Get-RepoLabel($id) {
     $parts -join ' | '
 }
 
-# Warn once if a field could not be resolved, listing the real property names to fix the mapping
+# Warn once per repository if a field could not be resolved, listing the available property names so the mapping can be fixed
 foreach ($r in $repos) {
     if (-not (Get-RepoAccount $r) -or -not (Get-RepoRegion $r)) {
         Write-Warning "Repository '$($r.name)': storage account or region not found. Available properties: $($r.PSObject.Properties.Name -join ', ')"
     }
 }
 
-# Repository columns per schedule (Daily/Weekly/Monthly/Yearly): Name, StorageAccount, Region, Type
+# Repository columns per schedule (Daily/Weekly/Monthly/Yearly): Repository, StorageAccount, Region, Type
 $scheduleProps = [ordered]@{ Daily = 'dailySchedule'; Weekly = 'weeklySchedule'; Monthly = 'monthlySchedule'; Yearly = 'yearlySchedule' }
 
 function Get-RepoColumns($policy) {
@@ -110,7 +113,7 @@ function Get-RepoColumns($policy) {
         $cols["${label}_Region"]         = ($rs | ForEach-Object { Get-RepoRegion  $_ }) -join '; '
         $cols["${label}_Type"]           = ($rs | ForEach-Object { Get-RepoType    $_ }) -join '; '
     }
-    # repository references outside the daily/weekly/monthly/yearly schedules (e.g. other workload types)
+    # Repository references outside the daily/weekly/monthly/yearly schedules (e.g. other workload types)
     $other = @(Find-RepositoryIds $policy | Select-Object -Unique | Where-Object { $_ -notin $seen })
     if ($other) {
         $rs = @($other | ForEach-Object { $repoMap[$_] })
@@ -161,7 +164,7 @@ function Format-Retention($rows) {
     }
 }
 
-# Workload regions: any property named *region* / *regions* in the policy (repository refs excluded)
+# Workload regions: any property whose name contains "region" (IDs, repository references and *Schedule objects excluded)
 function Find-Regions($obj) {
     if ($null -eq $obj -or $obj -is [string] -or $obj.GetType().IsValueType) { return }
     if ($obj -is [System.Collections.IEnumerable]) { foreach ($i in $obj) { Find-Regions $i }; return }
@@ -210,14 +213,14 @@ foreach ($type in $policyTypes.Keys) {
     }
     $raw[$type] = @()
     foreach ($item in $list) {
-        # fetch the full object; list results can be trimmed
+        # Fetch the full object; list results may be trimmed
         $p = try { Invoke-Vbaz "$($policyTypes[$type])/$($item.id)" } catch { $item }
         $raw[$type] += $p
 
         $retRows  = @(Find-Retention $p)
         $repoCols = Get-RepoColumns $p
 
-        # one row per job: base + repository columns per schedule + one column per retention setting
+        # One row per policy: base + repository columns per schedule + one column per retention setting
         $d = [ordered]@{
             Policy  = $p.name
             Type    = $type
@@ -228,7 +231,7 @@ foreach ($type in $policyTypes.Keys) {
         foreach ($r in $retRows) { $d[$r.Path] = $r.Value }
         $detail.Add($d)
 
-        # one console line per job
+        # One console line per policy
         $repoText = foreach ($label in @($scheduleProps.Keys) + 'Other') {
             if ($d["${label}_Repository"]) {
                 "{0}: {1} ({2}, {3}, {4})" -f $label, $d["${label}_Repository"], $d["${label}_StorageAccount"], $d["${label}_Region"], $d["${label}_Type"]
@@ -241,7 +244,7 @@ foreach ($type in $policyTypes.Keys) {
 
 # ---------- Output ----------
 $raw | ConvertTo-Json -Depth 30 | Set-Content (Join-Path $OutDir 'policies.raw.json')
-# Union of all columns across jobs (Export-Csv would otherwise use only the first row's columns)
+# Union of all columns across policies (Export-Csv would otherwise use only the first row's columns)
 function Export-WideCsv($rows, [string]$file) {
     $columns = [System.Collections.Generic.List[string]]::new()
     foreach ($d in $rows) { foreach ($k in $d.Keys) { if (-not $columns.Contains($k)) { $columns.Add($k) } } }
@@ -253,7 +256,7 @@ function Export-WideCsv($rows, [string]$file) {
 }
 Export-WideCsv $detail 'policies-retention.csv'
 
-# One line per backup job
+# One line per policy
 $lines
 Write-Host "`nRepositories:" -ForegroundColor Cyan
 $repos | ForEach-Object { [pscustomobject]@{ Name = $_.name; Label = Get-RepoLabel $_.id; Id = $_.id } } | Format-Table -AutoSize

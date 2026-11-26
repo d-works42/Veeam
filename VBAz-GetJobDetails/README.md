@@ -1,11 +1,11 @@
 # Get VBAz Job Details
 PowerShell script that connects to a Veeam Backup for Microsoft Azure (VBAz) appliance through the REST API and exports the configuration of all backup policies (jobs): retention settings, protected regions and target repositories. Results go to the console, a CSV file and raw JSON files.
 
-## Important note:
-Please be aware that the provided code is only an example and is not officially tested and supported by Veeam or Microsoft. Use it at your own risk and test it in a lab environment first.
+## Important note
+Please be aware that the provided code is only an example and is not officially tested or supported by Veeam or Microsoft. Use it at your own risk and test it in a lab environment first.
 
 > This script was created with the assistance of an AI coding tool (Claude/Anthropic).
-> Review and test it in a lab environment before relying on it in production; provided as-is, with no warranty.
+> Review and test it in a lab environment before relying on it in production. It is provided as-is, with no warranty.
 
 ## Features
 - Signs in to the appliance with `https://<appliance>/api/oauth2/token` (password grant).
@@ -28,7 +28,7 @@ Please be aware that the provided code is only an example and is not officially 
 - Writes warnings when it cannot find a region or storage account. Each warning lists the property names that are available, so you can adjust the mapping.
 
 ## Output
-Folder: `vbaz-export_<yyyyMMdd-HHmmss>` next to the script (change it with `-OutDir`)
+Folder: `vbaz-export_<yyyyMMdd-HHmmss>` next to the script (change it with `-OutDir`).
 
 | File | Content |
 |---|---|
@@ -97,6 +97,8 @@ The CSV contains all columns found across all policies. A cell stays empty when 
 ## License
 
 MIT License
+
+Copyright (c) 2026 VeeamHub
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
